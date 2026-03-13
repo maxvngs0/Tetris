@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>brat tetris</title>
+    <style>
+        /* brat 특유의 폰트 느낌을 위해 Arial/Helvetica 계열 사용 */
+        @import url('https://fonts.googleapis.com/css2?family=Helvetica+Now+Display:wght@400;700&display=swap');
+
+        :root {
+            --brat-green: #8ace00; /* brat 앨범의 시그니처 네온 그린 */
+            --brat-text: #000000;
+            --brat-bg: #8ace00;
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            touch-action: none;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--brat-bg);
+            color: var(--brat-text);
+            font-family: 'Arial', sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            overflow: hidden;
+            /* 앨범 커버 특유의 저화질/노이즈 질감 살짝 추가 */
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3e%3cfilter id='noiseFilter'%3e%3cturbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3e%3c/filter%3e%3crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.05'/%3e%3c/svg%3e");
+        }
+
+        #game-container {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+            max-width: 380px;
+            padding: 10px;
+        }
+
+        header {
+            display: flex;
+            width: 100%;
+            justify-content: space-between;
+            margin-bottom: 20px;
+            padding: 0 10px;
+        }
+
+        .stat {
+            text-align: left;
+        }
+
+        .label {
+            font-size: 14px;
+            font-weight: bold;
+            display: block;
+            font-style: italic; /* brat 텍스트 스타일 */
+            letter-spacing: -1px;
+        }
+
+        .value {
+            font-size: 32px;
+            font-weight: 400;
+            line-height: 1;
+        }
+
+        #canvas-wrapper {
+            position: relative;
+            background: black;
+            padding: 2px; /* 아주 얇은 테두리 */
+        }
+
+        canvas {
+            display: block;
+            background-color: var(--brat-green);
+        }
+
+        #controls {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 5px;
+            margin-top: 20px;
+            width: 100%;
+        }
+
+        .btn {
+            background: transparent;
+            border: 1px solid black;
+            color: black;
+            height: 50px;
+            font-size: 18px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.1s;
+        }
+
+        .btn:active {
+            background: black;
+            color: var(--brat-green);
+        }
+
+        .btn-action {
+            grid-column: span 3;
+            height: 40px;
+            font-size: 14px;
+            font-style: italic;
+        }
+
+        #overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: var(--brat-bg);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+            text-align: center;
+        }
+
+        /* brat 로고 스타일 */
+        #overlay h2 {
+            font-size: 80px;
+            letter-spacing: -6px;
+            font-weight: 400;
+            margin-bottom: 20px;
+            opacity: 0.8;
+            filter: blur(0.5px); /* 약간 번진 느낌 */
+        }
+
+        #start-btn {
+            background: black;
+            color: var(--brat-green);
+            border: none;
+            padding: 10px 40px;
+            font-size: 20px;
+            cursor: pointer;
+            font-style: italic;
+        }
+
+        .hidden { display: none !important; }
+
+        .game-info {
+            font-size: 12px;
+            margin-top: 20px;
+            font-weight: bold;
+            letter-spacing: -0.5px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <header>
+            <div class="stat">
+                <span class="label">score</span>
+                <span id="score" class="value">0</span>
+            </div>
+            <div class="stat">
+                <span class="label">level</span>
+                <span id="level" class="value">1</span>
+            </div>
+            <div class="stat">
+                <span class="label">lines</span>
+                <span id="lines" class="value">0</span>
+            </div>
+        </header>
+
+        <div id="canvas-wrapper">
+            <canvas id="tetris"></canvas>
+            
+            <div id="overlay">
+                <h2 id="msg">brat</h2>
+                <button id="start-btn">play</button>
+                <div class="game-info">
+                    enter to rotate / space to drop<br>
+                    2 lines = level up
+                </div>
+            </div>
+        </div>
+
+        <div id="controls">
+            <button class="btn" id="left">←</button>
+            <button class="btn" id="rotate">↻</button>
+            <button class="btn" id="right">→</button>
+            <button class="btn btn-action" id="down">drop</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('tetris');
+        const context = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const levelElement = document.getElementById('level');
+        const linesElement = document.getElementById('lines');
+        const startBtn = document.getElementById('start-btn');
+        const overlay = document.getElementById('overlay');
+        const msgDisplay = document.getElementById('msg');
+
+        const ROWS = 20;
+        const COLS = 10;
+        let BLOCK_SIZE = 25;
+
+        function resize() {
+            const availableHeight = window.innerHeight * 0.6;
+            BLOCK_SIZE = Math.floor(availableHeight / ROWS);
+            canvas.width = COLS * BLOCK_SIZE;
+            canvas.height = ROWS * BLOCK_SIZE;
+            context.scale(BLOCK_SIZE, BLOCK_SIZE);
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+
+        const PIECES = {
+            'I': [[0, 1, 0, 0], [0, 1, 0, 0], [0, 1, 0, 0], [0, 1, 0, 0]],
+            'L': [[0, 2, 0], [0, 2, 0], [0, 2, 2]],
+            'J': [[0, 3, 0], [0, 3, 0], [3, 3, 0]],
+            'O': [[4, 4], [4, 4]],
+            'Z': [[5, 5, 0], [0, 5, 5], [0, 0, 0]],
+            'S': [[0, 6, 6], [6, 6, 0], [0, 0, 0]],
+            'T': [[0, 7, 0], [7, 7, 7], [0, 0, 0]]
+        };
+
+        // brat 스타일 - 모든 블록은 검은색 혹은 매우 어두운 회색 (미니멀리즘)
+        const COLORS = [
+            null,
+            '#000000', '#000000', '#000000', '#000000', '#000000', '#000000', '#000000'
+        ];
+
+        function createMatrix(w, h) {
+            const matrix = [];
+            while (h--) matrix.push(new Array(w).fill(0));
+            return matrix;
+        }
+
+        function drawMatrix(matrix, offset) {
+            matrix.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value !== 0) {
+                        context.fillStyle = COLORS[value];
+                        // 앨범 아트워크 느낌의 미니멀한 사각형
+                        context.fillRect(x + offset.x, y + offset.y, 0.95, 0.95);
+                    }
+                });
+            });
+        }
+
+        function draw() {
+            // 배경색을 brat 그린으로 유지
+            context.fillStyle = '#8ace00';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // 그리드 선 (선택 사항, brat 느낌을 위해 아주 연하게)
+            context.strokeStyle = 'rgba(0,0,0,0.05)';
+            context.lineWidth = 0.05;
+            for(let i=0; i<=COLS; i++) {
+                context.beginPath(); context.moveTo(i, 0); context.lineTo(i, ROWS); context.stroke();
+            }
+            for(let i=0; i<=ROWS; i++) {
+                context.beginPath(); context.moveTo(0, i); context.lineTo(COLS, i); context.stroke();
+            }
+
+            drawMatrix(arena, {x: 0, y: 0});
+            drawMatrix(player.matrix, player.pos);
+        }
+
+        function merge(arena, player) {
+            player.matrix.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value !== 0) arena[y + player.pos.y][x + player.pos.x] = value;
+                });
+            });
+        }
+
+        function collide(arena, player) {
+            const [m, o] = [player.matrix, player.pos];
+            for (let y = 0; y < m.length; ++y) {
+                for (let x = 0; x < m[y].length; ++x) {
+                    if (m[y][x] !== 0 && (arena[y + o.y] && arena[y + o.y][x + o.x]) !== 0) return true;
+                }
+            }
+            return false;
+        }
+
+        function rotate(matrix, dir) {
+            for (let y = 0; y < matrix.length; ++y) {
+                for (let x = 0; x < y; ++x) [matrix[x][y], matrix[y][x]] = [matrix[y][x], matrix[x][y]];
+            }
+            if (dir > 0) matrix.forEach(row => row.reverse());
+            else matrix.reverse();
+        }
+
+        function arenaSweep() {
+            let rowCount = 0;
+            outer: for (let y = arena.length - 1; y > 0; --y) {
+                for (let x = 0; x < arena[y].length; ++x) {
+                    if (arena[y][x] === 0) continue outer;
+                }
+                const row = arena.splice(y, 1)[0].fill(0);
+                arena.unshift(row);
+                ++y;
+                rowCount++;
+            }
+
+            if (rowCount > 0) {
+                player.score += rowCount * 100;
+                player.lines += rowCount;
+                
+                // 누적 2줄마다 레벨업
+                player.level = Math.floor(player.lines / 2) + 1;
+                
+                updateScoreDisplay();
+                updateLevelDisplay();
+            }
+        }
+
+        const player = { 
+            pos: {x: 0, y: 0}, 
+            matrix: null, 
+            score: 0, 
+            level: 1,
+            lines: 0 
+        };
+        const arena = createMatrix(COLS, ROWS);
+
+        function playerDrop() {
+            player.pos.y++;
+            if (collide(arena, player)) {
+                player.pos.y--;
+                merge(arena, player);
+                playerReset();
+                arenaSweep();
+            }
+            dropCounter = 0;
+        }
+
+        function playerMove(dir) {
+            player.pos.x += dir;
+            if (collide(arena, player)) player.pos.x -= dir;
+        }
+
+        function playerRotate(dir) {
+            const pos = player.pos.x;
+            let offset = 1;
+            rotate(player.matrix, dir);
+            while (collide(arena, player)) {
+                player.pos.x += offset;
+                offset = -(offset + (offset > 0 ? 1 : -1));
+                if (offset > player.matrix[0].length) {
+                    rotate(player.matrix, -dir);
+                    player.pos.x = pos;
+                    return;
+                }
+            }
+        }
+
+        function playerReset() {
+            const pieces = 'ILJOTSZ';
+            const type = pieces[pieces.length * Math.random() | 0];
+            player.matrix = PIECES[type];
+            player.pos.y = 0;
+            player.pos.x = (arena[0].length / 2 | 0) - (player.matrix[0].length / 2 | 0);
+            if (collide(arena, player)) gameOver();
+        }
+
+        function updateScoreDisplay() {
+            scoreElement.innerText = player.score;
+            linesElement.innerText = player.lines;
+        }
+
+        function updateLevelDisplay() {
+            levelElement.innerText = player.level;
+        }
+
+        function gameOver() {
+            msgDisplay.innerHTML = "it's over";
+            startBtn.innerText = "try again";
+            overlay.classList.remove('hidden');
+            cancelAnimationFrame(requestId);
+        }
+
+        let dropCounter = 0;
+        let dropInterval = 1000;
+        let lastTime = 0;
+        let requestId;
+
+        function update(time = 0) {
+            const deltaTime = time - lastTime;
+            lastTime = time;
+            dropCounter += deltaTime;
+            
+            // 레벨에 따른 속도 증가 (누적 레벨업 반영)
+            const currentInterval = Math.max(100, dropInterval - (player.level - 1) * 80);
+            
+            if (dropCounter > currentInterval) playerDrop();
+            draw();
+            requestId = requestAnimationFrame(update);
+        }
+
+        function startGame() {
+            arena.forEach(row => row.fill(0));
+            player.score = 0;
+            player.level = 1;
+            player.lines = 0;
+            updateScoreDisplay();
+            updateLevelDisplay();
+            playerReset();
+            overlay.classList.add('hidden');
+            lastTime = performance.now();
+            update();
+        }
+
+        document.getElementById('left').addEventListener('pointerdown', (e) => { e.preventDefault(); playerMove(-1); });
+        document.getElementById('right').addEventListener('pointerdown', (e) => { e.preventDefault(); playerMove(1); });
+        document.getElementById('rotate').addEventListener('pointerdown', (e) => { e.preventDefault(); playerRotate(1); });
+        document.getElementById('down').addEventListener('pointerdown', (e) => { e.preventDefault(); playerDrop(); });
+        startBtn.addEventListener('click', startGame);
+
+        document.addEventListener('keydown', event => {
+            if (event.keyCode === 37) playerMove(-1);
+            else if (event.keyCode === 39) playerMove(1);
+            else if (event.keyCode === 40 || event.keyCode === 32) playerDrop();
+            else if (event.keyCode === 38 || event.keyCode === 13) playerRotate(1);
+        });
+    </script>
+</body>
+</html>
